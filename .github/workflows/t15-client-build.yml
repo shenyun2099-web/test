@@ -227,7 +227,22 @@ jobs:
           SITE_URL: ${{ inputs.site_url }}
         run: |
           Set-Location client-src
-          python build_exe.py --installer --version "${{ inputs.version }}" --site-url "$env:SITE_URL"
+          # 2026-12-21: 构建输出全部落 build_log.txt 并做成 artifact —— 服务器侧
+          # PAT 无 job logs 权限(401/403), 以前构建一失败就只能盲猜重试
+          $log = Join-Path (Get-Location).Path '..\build_log.txt'
+          & python build_exe.py --installer --version "${{ inputs.version }}" --site-url "$env:SITE_URL" 2>&1 | Tee-Object -FilePath $log
+          $rc = $LASTEXITCODE
+          Write-Host "build_exe exit=$rc"
+          if ($rc -ne 0) { throw "build_exe.py --installer failed (exit $rc) - 完整日志见 build-log artifact" }
+
+      - name: Upload build log (failure diagnostics)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build_log.txt
+          retention-days: 14
+          if-no-files-found: ignore
 
       - name: Upload installer to server (chunked, resumable)
         shell: pwsh
